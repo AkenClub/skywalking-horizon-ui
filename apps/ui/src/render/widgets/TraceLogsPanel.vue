@@ -37,6 +37,7 @@ import LogStreamPanel from './LogStreamPanel.vue';
 import LogDetailPopout from './LogDetailPopout.vue';
 import LogOpenModeToggle from './LogOpenModeToggle.vue';
 import { compactFeignContent } from './logContent';
+import { downloadLogs } from './logDownload';
 import Icon from '@/components/icons/Icon.vue';
 import { useTraceLogs, type TraceLogsScope } from './useTraceLogs';
 
@@ -112,18 +113,32 @@ async function copyFeignLogs(): Promise<void> {
   if (matches === feignMatches.value && compact === props.compactFeignCopy) feignCopied.value = copied;
 }
 
+function downloadFeignLogs(): void {
+  const matches = feignMatches.value;
+  if (matches.length === 0) return;
+  downloadLogs(`trace-logs-matching-page-${page.value}.log`, matches.map(({ row }) => row));
+}
+
 const pageLogsCopied = ref(false);
-const canCopyPageLogs = computed(() => pageReady.value && logs.value.length > 0);
+const canExportPageLogs = computed(() => pageReady.value && logs.value.length > 0);
 watch([page, logs, pageReady], () => { pageLogsCopied.value = false; });
 
 async function copyPageLogs(): Promise<void> {
-  if (!canCopyPageLogs.value) return;
+  if (!canExportPageLogs.value) return;
   const rows = logs.value;
   const copied = await copyText(rows.map((row) => row.content).join('\n\n'));
-  if (rows === logs.value && canCopyPageLogs.value) pageLogsCopied.value = copied;
+  if (rows === logs.value && canExportPageLogs.value) pageLogsCopied.value = copied;
 }
 
-defineExpose({ feign, goToFeignMatch, copyFeignLogs, canCopyPageLogs, pageLogsCopied, copyPageLogs });
+function downloadPageLogs(): void {
+  if (!canExportPageLogs.value) return;
+  downloadLogs(`trace-logs-page-${page.value}.log`, logs.value);
+}
+
+defineExpose({
+  feign, goToFeignMatch, copyFeignLogs, downloadFeignLogs,
+  canExportPageLogs, pageLogsCopied, copyPageLogs, downloadPageLogs,
+});
 
 const popoutRow = ref<LogRow | null>(null);
 watch(scope, () => { popoutRow.value = null; });

@@ -51,6 +51,7 @@ import { parseServiceName } from '@/utils/serviceName';
 import { logRowKey } from '@/utils/logRow';
 import { copyText } from '@/utils/clipboard';
 import { detectFormat, prettyContent, previewContent, type LogFormat } from './logContent';
+import { downloadLog } from './logDownload';
 import { useLogOpenMode } from './useLogOpenMode';
 
 const { t } = useI18n({ useScope: 'global' });
@@ -244,6 +245,7 @@ function onClick(e: MouseEvent, it: StreamItem): void {
               <Icon name="chev" :size="10" class="lg-meta-chevron" aria-hidden="true" />{{ t('Metadata') }}
             </button>
             <button type="button" class="lg-copy" :class="{ 'is-copied': copiedItem === it }" @click.stop="copyContent(it)">{{ copiedItem === it ? t('Copied') : t('Copy') }}</button>
+            <button type="button" class="lg-download" @click.stop="downloadLog(it.row)">{{ t('Download') }}</button>
             <button type="button" class="lg-popout" @click.stop="emit('open', { row: it.row, key: it.key })">{{ t('Pop out') }} ⤢</button>
           </div>
         </div>
@@ -393,7 +395,7 @@ function onClick(e: MouseEvent, it: StreamItem): void {
   gap: 4px 6px;
   white-space: nowrap;
 }
-.lg-meta-toggle, .lg-copy, .lg-popout {
+.lg-expand-actions > button {
   height: 22px;
   padding: 0 10px;
   background: transparent;
@@ -406,7 +408,7 @@ function onClick(e: MouseEvent, it: StreamItem): void {
 }
 .lg-meta-toggle { display: inline-flex; align-items: center; gap: 4px; }
 .lg-meta-toggle[aria-expanded='true'] .lg-meta-chevron { transform: rotate(90deg); }
-.lg-meta-toggle:hover, .lg-copy:hover, .lg-popout:hover { color: var(--sw-fg-0); background: var(--sw-bg-3); border-color: var(--sw-fg-3); }
+.lg-expand-actions > button:hover { color: var(--sw-fg-0); background: var(--sw-bg-3); border-color: var(--sw-fg-3); }
 .lg-copy.is-copied { color: var(--sw-accent-2); border-color: var(--sw-accent-line); }
 .lg-expand-body {
   margin: 0;

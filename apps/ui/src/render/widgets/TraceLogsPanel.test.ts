@@ -47,12 +47,17 @@ const mountPanel = () => mount(TraceLogsPanel, {
   props: { traceId: 't1', startMs: 1000, endMs: 2000 },
   global: { plugins: [i18n, [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]] },
 });
+const mountPopout = () => mount(TraceLogsPopout, {
+  props: { open: true, traceId: 't1', startMs: 1000, endMs: 2000 },
+  global: { plugins: [i18n, [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]] },
+});
 
 let wrapper: VueWrapper | null = null;
 afterEach(() => {
   wrapper?.unmount();
   wrapper = null;
   useLogOpenMode().value = 'inline';
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -128,22 +133,21 @@ it('locates Feign logs and copies either the full or compact version of the curr
   const firstPage = page('', { logs: [row('unrelated'), row(request), row(response), tagged], hasNext: true });
   const laterPage = page('another unrelated log', { pageNum: 2 });
   vi.stubGlobal('fetch', vi.fn((input: string) => answering(input.includes('page=2') ? laterPage : firstPage)()));
-  wrapper = mount(TraceLogsPopout, {
-    props: { open: true, traceId: 't1', startMs: 1000, endMs: 2000 },
-    global: { plugins: [i18n, [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]] },
-  });
+  wrapper = mountPopout();
   await flushPromises();
 
   const toolbar = document.querySelector('.trl-feign')!;
   expect(toolbar.nextElementSibling?.classList.contains('modal__header')).toBe(true);
-  const [find, prev, next, copy, copyPage] = toolbar.querySelectorAll<HTMLButtonElement>('button');
+  const [find, prev, next] = toolbar.querySelectorAll<HTMLButtonElement>('button');
+  const copy = toolbar.querySelector<HTMLButtonElement>('.trl-feign-copy')!;
+  const copyPage = toolbar.querySelector<HTMLButtonElement>('.trl-copy-page')!;
   const status = () => toolbar.querySelector('[role="status"]')?.textContent;
   const format = toolbar.querySelector<HTMLInputElement>('input[role="switch"]')!;
   expect(status()).toContain('3 matches on this page');
   expect(format.checked).toBe(true);
   expect(prev.disabled).toBe(true);
   expect(toolbar.querySelector('[role="status"]')?.nextElementSibling).toBe(copy.parentElement);
-  expect(toolbar.lastElementChild).toBe(copyPage);
+  expect(toolbar.lastElementChild).toBe(copyPage.parentElement);
 
   const [firstRow, secondRow] = document.querySelectorAll('.trl .lg-row[data-log-index="1"], .trl .lg-row[data-log-index="2"]');
   const scrollFirst = vi.fn();
@@ -193,6 +197,58 @@ it('locates Feign logs and copies either the full or compact version of the curr
   copyPage.click();
   await flushPromises();
   expect(copyText).toHaveBeenLastCalledWith('another unrelated log');
+});
+
+it('downloads long raw logs for one row, current-page matches, and the whole current page', async () => {
+  const raw = [
+    'INFO com.example.DynamicFeignLogger | ',
+    '================ Feign Response [ExampleClient] ================',
+    'God-Portal-Signature: signature',
+    'Body:', '原始内容😀'.repeat(20_000), '完整结尾', '',
+  ].join('\r\n');
+  const tagged = { ...row('tagged'), tags: [{ key: 'logger', value: 'DynamicFeignLogger' }] };
+  const firstPage = page('', { logs: [row('unrelated'), row(raw), tagged], hasNext: true });
+  const laterPage = page('later page', { pageNum: 2 });
+  vi.stubGlobal('fetch', vi.fn((input: string) => answering(input.includes('page=2') ? laterPage : firstPage)()));
+  const createObjectURL = vi.fn<(blob: Blob) => string>(() => 'blob:trace-logs-test');
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL: vi.fn() }));
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+  wrapper = mountPopout();
+  await flushPromises();
+
+  const getButton = (selector: string) => document.querySelector<HTMLButtonElement>(selector)!;
+  async function expectDownload(button: HTMLButtonElement, filename: string, content: string): Promise<void> {
+    expect(button.disabled).toBe(false);
+    button.click();
+    const link = click.mock.contexts.at(-1) as HTMLAnchorElement;
+    expect(link.download).toBe(filename);
+    const [blob] = createObjectURL.mock.lastCall!;
+    const text = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    });
+    expect(text).toBe(content);
+  }
+
+  document.querySelector<HTMLElement>('.lg-row[data-log-index="1"]')!.click();
+  await flushPromises();
+  await expectDownload(getButton('.lg-download'), 'log-1700000000000.log', raw);
+  expect(document.querySelector('.lg-expand')).not.toBeNull();
+
+  expect(document.querySelector<HTMLInputElement>('.trl-feign-format input')!.checked).toBe(true);
+  const downloadMatches = getButton('.trl-feign-download');
+  const downloadPage = getButton('.trl-download-page');
+  await expectDownload(downloadMatches, 'trace-logs-matching-page-1.log', [raw, tagged.content].join('\n\n'));
+  await expectDownload(downloadPage, 'trace-logs-page-1.log', ['unrelated', raw, tagged.content].join('\n\n'));
+
+  getButton('.trl-pager-ctrls button:last-child').click();
+  await flushPromises();
+  expect(downloadMatches.disabled).toBe(true);
+  await expectDownload(downloadPage, 'trace-logs-page-2.log', 'later page');
+  expect(click).toHaveBeenCalledTimes(4);
 });
 
 describe('TraceLogsPanel lines left out for access', () => {

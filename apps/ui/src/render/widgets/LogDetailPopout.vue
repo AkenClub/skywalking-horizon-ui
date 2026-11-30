@@ -39,6 +39,7 @@ import { useI18n } from 'vue-i18n';
 import type { LogRow } from '@/api/client';
 import Modal from '@/components/primitives/Modal.vue';
 import { detectFormat, prettyContent, type LogFormat } from './logContent';
+import { downloadLog } from './logDownload';
 import { copyText } from '@/utils/clipboard';
 
 const { t } = useI18n();
@@ -91,6 +92,7 @@ function onJumpTrace(): void {
         </div>
         <div class="ld-ctrls">
           <button class="sw-btn small" :class="{ 'is-copied': copied }" type="button" @click="copyContent">{{ copied ? t('Copied') : t('Copy') }}</button>
+          <button class="sw-btn small" type="button" @click="row && downloadLog(row)">{{ t('Download') }}</button>
           <button v-if="traceLink && row.traceId" class="sw-btn small" type="button" @click="onJumpTrace">↗ {{ t('trace') }}</button>
         </div>
       </div>
@@ -121,7 +123,7 @@ function onJumpTrace(): void {
 <style scoped>
 .ld { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .ld-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
   padding-bottom: 8px; border-bottom: 1px solid var(--sw-line); flex: 0 0 auto;
 }
 .ld-head-l { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }

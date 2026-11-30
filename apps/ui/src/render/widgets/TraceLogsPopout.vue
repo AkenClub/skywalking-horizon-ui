@@ -83,10 +83,18 @@ const title = computed(() =>
           <button class="sw-btn small trl-feign-copy" type="button" :disabled="feign.count === 0" @click="panel?.copyFeignLogs()">
             {{ feign.copied ? t('Copied') : t('Copy matching logs') }}
           </button>
+          <button class="sw-btn small trl-feign-download" type="button" :disabled="feign.count === 0" @click="panel?.downloadFeignLogs()">
+            {{ t('Download matching logs') }}
+          </button>
         </div>
-        <button class="sw-btn small trl-copy-page" type="button" :disabled="!panel?.canCopyPageLogs" @click="panel?.copyPageLogs()">
-          {{ panel?.pageLogsCopied ? t('Copied') : t('Copy all logs on this page') }}
-        </button>
+        <div class="trl-page-actions">
+          <button class="sw-btn small trl-copy-page" type="button" :disabled="!panel?.canExportPageLogs" @click="panel?.copyPageLogs()">
+            {{ panel?.pageLogsCopied ? t('Copied') : t('Copy all logs on this page') }}
+          </button>
+          <button class="sw-btn small trl-download-page" type="button" :disabled="!panel?.canExportPageLogs" @click="panel?.downloadPageLogs()">
+            {{ t('Download all logs on this page') }}
+          </button>
+        </div>
       </div>
     </template>
     <TraceLogsPanel
@@ -119,8 +127,8 @@ const title = computed(() =>
 }
 .trl-feign-nav { display: inline-flex; gap: 4px; }
 .trl-feign-status { color: var(--sw-fg-2); font-size: 11px; }
-.trl-feign-actions { display: inline-flex; align-items: center; gap: 8px; }
+.trl-feign-actions, .trl-page-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .trl-feign-format { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; cursor: pointer; }
 .trl-feign-format input { margin: 0; accent-color: var(--sw-accent); }
-.trl-copy-page { margin-left: auto; }
+.trl-page-actions { margin-left: auto; justify-content: flex-end; }
 </style>
