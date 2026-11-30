@@ -36,22 +36,15 @@ const LINES = ['log4j2 message', 'logback message'];
 const TRIGGER_LINE = LINES[0]!;
 
 /** Open the trace a `/logs/trigger` log line belongs to, from the Logs tab. */
-async function openTriggerTrace(page: Page): Promise<string> {
+async function openTriggerTrace(page: Page): Promise<{ traceId: string; logRead: URL }> {
   await page.goto(`/layer/${LAYER}/logs`);
   await selectService(page, PROVIDER_SERVICE);
   await page.locator('button.lg-run-btn').click();
   const row = page.locator('.lg-stream .lg-row', { hasText: TRIGGER_LINE }).filter({ has: page.locator('.lg-trace') });
   await expect(row.first(), 'no /logs/trigger line carried a trace id').toBeVisible({ timeout: 45_000 });
-  await row.first().locator('.lg-trace').click();
+  const [logRead] = await Promise.all([nextLogRead(page), row.first().locator('.lg-trace').click()]);
   await expect(page.locator('.tp-card .tp-row').first()).toBeVisible({ timeout: 45_000 });
-  return new URL(page.url()).searchParams.get('traceId') ?? '';
-}
-
-/** Counts the trace-log reads the page sends. */
-function traceLogReads(page: Page): () => number {
-  let n = 0;
-  page.on('request', (r) => { if (/\/api\/trace\/[^/]+\/logs\b/.test(new URL(r.url()).pathname)) n++; });
-  return () => n;
+  return { traceId: new URL(page.url()).searchParams.get('traceId') ?? '', logRead };
 }
 
 /** The logs box over the trace, once its read has finished. */
@@ -95,20 +88,14 @@ function expectNativeSpanRead(url: URL, traceId: string): void {
   expect(url.searchParams.get('otlpSpanId')).toBeNull();
 }
 
-test('the trace popout opens its logs in a box, and one span\'s', async ({ page, pageErrors }) => {
-  const reads = traceLogReads(page);
-  const traceId = await openTriggerTrace(page);
+test('the log row opens the trace with its logs expanded, and a span can show its own logs', async ({ page, pageErrors }) => {
+  const { traceId, logRead } = await openTriggerTrace(page);
   const popout = page.locator('.tp-card');
 
-  // Wire check, because the screen cannot show it: opening a trace must not
-  // cost a log read — it waits for the operator to ask.
-  expect(reads(), 'a trace read its logs before anyone asked').toBe(0);
-
-  let read = nextLogRead(page);
-  await popout.getByRole('button', { name: 'Logs', exact: true }).click();
-  expectTraceRead(await read, traceId);
+  expectTraceRead(logRead, traceId);
   const box = await logsBox(page);
   await expectAList(box);
+  await expect(box.locator('.lg-expand-body').first()).toBeVisible();
   await expect(box.locator('.trl-window')).toContainText('searched');
   // One Escape closes the box, not the trace under it.
   await page.keyboard.press('Escape');
@@ -119,9 +106,9 @@ test('the trace popout opens its logs in a box, and one span\'s', async ({ page,
   // read carries the segment id and the span id, and returns only what that
   // span wrote.
   await popout.locator('.tp-row', { hasText: '/logs/trigger' }).first().click();
-  read = nextLogRead(page);
+  const spanRead = nextLogRead(page);
   await popout.locator('.tp-span-panel').getByRole('button', { name: 'Related logs' }).click();
-  expectNativeSpanRead(await read, traceId);
+  expectNativeSpanRead(await spanRead, traceId);
   const spanBox = await logsBox(page);
   await expect(spanBox.locator('.trl-scope')).toContainText('segment');
   await expectAList(spanBox);
@@ -130,7 +117,7 @@ test('the trace popout opens its logs in a box, and one span\'s', async ({ page,
 });
 
 test('the in-page trace detail opens its logs in a box, and the span dialog one span\'s', async ({ page, pageErrors }) => {
-  const traceId = await openTriggerTrace(page);
+  const { traceId } = await openTriggerTrace(page);
   expect(traceId).toBeTruthy();
 
   await page.goto(`/layer/${LAYER}/trace`);
@@ -164,9 +151,8 @@ test('the in-page trace detail opens its logs in a box, and the span dialog one 
 test('the trace\'s logs, and its span\'s, list the two lines /logs/trigger wrote', async ({ page, pageErrors }) => {
   await openTriggerTrace(page);
   const popout = page.locator('.tp-card');
-  await popout.getByRole('button', { name: 'Logs', exact: true }).click();
   const box = await logsBox(page);
-  for (const line of LINES) await expect(box.locator('.lg-row', { hasText: line }).first(), line).toBeVisible();
+  for (const line of LINES) await expect(box.locator('.lg-expand-body', { hasText: line }).first(), line).toBeVisible();
   await page.keyboard.press('Escape');
   await popout.locator('.tp-row', { hasText: '/logs/trigger' }).first().click();
   await popout.locator('.tp-span-panel').getByRole('button', { name: 'Related logs' }).click();

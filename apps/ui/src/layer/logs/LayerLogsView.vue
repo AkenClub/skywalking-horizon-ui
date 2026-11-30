@@ -25,7 +25,7 @@
      full payload (auto-detected as JSON or text) + tags + trace link.
 -->
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import { logTypeOf } from '@skywalking-horizon-ui/api-client';
@@ -315,6 +315,8 @@ const applied = ref<AppliedLogConditions>(snapshotConditions());
 // operator presses Run query (or pages), so a freshly-opened tab shows a
 // "Run query" prompt rather than a misleading "no logs" empty state.
 const hasQueried = ref(false);
+// An unchanged refetch can reuse the same rows, so a manual run also resets the stream.
+const queryRun = ref(0);
 // The service is the upstream control: both reads stay parked until it
 // resolves, however many times the operator has pressed Run query.
 const queryEnabled = computed(() => hasQueried.value && serviceReady.value);
@@ -386,6 +388,7 @@ function runQuery(): void {
   if (rangeError.value) return;
   page.value = 1;
   hasQueried.value = true;
+  queryRun.value += 1;
   applyConditions();
   void refetch();
   void refetchFacets();
@@ -445,6 +448,8 @@ const levelFacet = computed<Record<Level, number>>(() => {
 
 // The level filter goes to OAP, so the visible logs already reflect it.
 const filteredLogs = computed<LogRow[]>(() => logs.value);
+const expandResultsByDefault = computed(() => !embedded.value && layerKey.value === 'general');
+const stream = useTemplateRef<InstanceType<typeof LogStreamPanel>>('stream');
 
 const popoutRow = ref<LogRow | null>(null);
 function openPopout(r: LogRow): void {
@@ -463,12 +468,12 @@ function openPopout(r: LogRow): void {
  *  (no log popout open) leaves nothing to return to. */
 const logReturnRow = ref<LogRow | null>(null);
 watch([layerKey, serviceKey], () => { logReturnRow.value = null; });
-function jumpToTrace(traceId: string, ts?: number): void {
+function jumpToTrace(traceId: string, ts?: number, showLogs = false): void {
   if (popoutRow.value) {
     logReturnRow.value = popoutRow.value;
     popoutRow.value = null;
   }
-  openTrace(traceId, pageTraceSource.value, { at: ts });
+  openTrace(traceId, pageTraceSource.value, { at: ts, showLogs });
 }
 watch(
   () => route.query[TRACE_POPOUT_QUERY],
@@ -641,14 +646,17 @@ watch(
             <span class="lg-legend-name">{{ l }}</span>
             <span v-if="levelFacet[l] > 0" class="lg-legend-count">{{ levelFacet[l] }}</span>
           </button>
-          <span class="lg-legend-end">
+          <div class="lg-legend-end">
             <span v-if="facets" class="lg-legend-sample" :title="t('window sample of {n} rows', { n: facets.sampled })">
               {{ facets.truncated
                 ? t('sample of {n}+ (capped — narrow the window)', { n: facets.sampled })
                 : t('sample of {n}', { n: facets.sampled }) }}
             </span>
             <LogOpenModeToggle />
-          </span>
+            <button class="sw-btn small lg-expand-all" type="button" :disabled="!stream" @click="stream?.toggleAll()">
+              {{ stream?.allExpanded ? t('fold all') : t('expand all') }}
+            </button>
+          </div>
         </div>
 
         <DensityHistogram :data="histogram" :keys="LEVEL_ORDER" :colors="LEVEL_COLOR" />
@@ -660,9 +668,12 @@ watch(
         </div>
         <LogStreamPanel
           v-else
+          :key="expandResultsByDefault ? queryRun : undefined"
+          ref="stream"
           :rows="filteredLogs"
+          :expand-by-default="expandResultsByDefault"
           @open="openPopout($event.row)"
-          @jump-trace="jumpToTrace($event.traceId, $event.ts)"
+          @jump-trace="jumpToTrace($event.traceId, $event.ts, true)"
         />
         <div class="lg-pager">
           <span class="hint">
@@ -873,7 +884,9 @@ watch(
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 12px;
 }
 .lg-legend-sample {
   font-size: 10.5px;

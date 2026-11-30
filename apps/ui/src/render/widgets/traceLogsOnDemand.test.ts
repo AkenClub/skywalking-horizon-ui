@@ -16,7 +16,7 @@
  */
 
 /**
- * A trace's logs are read when Logs or Related logs is clicked, and only then.
+ * A trace's logs are read on demand from its log controls or a log-row link.
  * The trace detail's own reading hint shows only while the trace has no spans,
  * so it never sits beside the Logs button as if the logs were loading.
  */
@@ -26,13 +26,14 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
-import type { NativeSpan, ZipkinSpan } from '@skywalking-horizon-ui/api-client';
+import type { LogRow, NativeSpan, ZipkinSpan } from '@skywalking-horizon-ui/api-client';
 import { i18n } from '@/i18n';
 import TraceDetailCard from './TraceDetailCard.vue';
 import SpanDetailModal from './SpanDetailModal.vue';
 import ZipkinTraceDetailCard from './ZipkinTraceDetailCard.vue';
 import TraceLogsPopout from './TraceLogsPopout.vue';
 import TraceQLDetailCard from '@/layer/traceql/TraceQLDetailCard.vue';
+import TracePopout from '@/layer/traces/TracePopout.vue';
 
 const NOW = Date.now();
 const NATIVE: NativeSpan = {
@@ -129,6 +130,47 @@ describe('logs are read on click', () => {
     await flushPromises();
     expect(logReads()).toEqual(['/api/trace/t1/logs']);
   });
+});
+
+it('opens and expands the linked trace logs once spans arrive', async () => {
+  const response = (body: unknown) => new Response(JSON.stringify(body), {
+    status: 200, headers: { 'content-type': 'application/json' },
+  });
+  let resolveTrace!: (value: Response) => void;
+  const traceResponse = new Promise<Response>((resolve) => { resolveTrace = resolve; });
+  const row: LogRow = {
+    serviceId: 's1', serviceName: 'checkout', serviceInstanceId: null, serviceInstanceName: null,
+    endpointId: null, endpointName: null, traceId: 't1', timestamp: NOW,
+    contentType: 'TEXT', content: 'first log', tags: [],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+    const path = new URL(String(input), 'http://ui').pathname;
+    reads.push(path);
+    if (!path.endsWith('/logs')) return traceResponse;
+    return response({
+      traceId: 't1', logs: [row, { ...row, content: 'second log' }], reachable: true,
+      startMs: NATIVE.startTime, endMs: NATIVE.endTime,
+    });
+  }));
+  await router.push('/layer/general/logs?traceId=t1&traceType=native&traceLogs=1');
+  wrapper = mount(TracePopout, { global: { plugins: plugins() }, attachTo: document.body });
+  await flushPromises();
+  expect(logReads()).toEqual([]);
+  expect(document.querySelector('.trl')).toBeNull();
+
+  resolveTrace(response({ source: 'native', native: { spans: [NATIVE], reachable: true } }));
+  await flushPromises();
+  expect(logReads()).toEqual(['/api/trace/t1/logs']);
+  expect([...document.querySelectorAll('.trl .lg-expand-body')].map((body) => body.textContent))
+    .toEqual(['first log', 'second log']);
+
+  document.querySelector<HTMLButtonElement>('.trl-expand')!.click();
+  await flushPromises();
+  expect(document.querySelectorAll('.trl .lg-expand-body')).toHaveLength(0);
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  await flushPromises();
+  expect(document.querySelector('.trl')).toBeNull();
+  expect(wrapper.find('.tp-backdrop').exists()).toBe(true);
 });
 
 describe('another trace closes what belonged to the last one', () => {

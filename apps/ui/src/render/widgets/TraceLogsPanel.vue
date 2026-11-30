@@ -28,12 +28,15 @@
     endMs      — the trace's latest span end (epoch ms).
 -->
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { LogRow } from '@/api/client';
+import { copyText } from '@/utils/clipboard';
+import { logRowKey } from '@/utils/logRow';
 import LogStreamPanel from './LogStreamPanel.vue';
 import LogDetailPopout from './LogDetailPopout.vue';
 import LogOpenModeToggle from './LogOpenModeToggle.vue';
+import { compactFeignContent } from './logContent';
 import Icon from '@/components/icons/Icon.vue';
 import { useTraceLogs, type TraceLogsScope } from './useTraceLogs';
 
@@ -47,6 +50,8 @@ const props = defineProps<{
   altTraceId?: string;
   startMs: number | null;
   endMs: number | null;
+  expandByDefault?: boolean;
+  compactFeignCopy?: boolean;
 }>();
 
 const forNativeSpan = computed(() => !!props.segmentId && props.spanId !== undefined);
@@ -65,6 +70,60 @@ const scope = computed<TraceLogsScope | null>(() => {
 // A re-read over cached rows (a reopened box, a flipped Cold pill) hides them
 // until it lands: rows from the previous read under a spinner read as the new ones.
 const { page, data, logs, hasNext, withheld, isFetching, error } = useTraceLogs(scope);
+const stream = useTemplateRef<InstanceType<typeof LogStreamPanel>>('stream');
+
+const FEIGN_LOGGER = 'DynamicFeignLogger';
+const pageReady = computed(() => scope.value !== null && data.value !== null && !isFetching.value && error.value === null);
+const feignMatches = computed(() => pageReady.value ? logs.value.flatMap((row, index) => {
+  const matches = row.content?.includes(FEIGN_LOGGER)
+    || row.tags?.some(({ key, value }) => key.includes(FEIGN_LOGGER) || value.includes(FEIGN_LOGGER));
+  return matches ? [{ row, index }] : [];
+}) : []);
+const feignIndex = ref(-1);
+const feignCopied = ref(false);
+watch([page, feignMatches], () => { feignIndex.value = -1; });
+watch([page, feignMatches, () => props.compactFeignCopy], () => { feignCopied.value = false; });
+
+const feign = computed(() => ({
+  logger: FEIGN_LOGGER,
+  ready: pageReady.value,
+  count: feignMatches.value.length,
+  index: feignIndex.value,
+  copied: feignCopied.value,
+}));
+const selectedKey = computed(() => {
+  const match = feignMatches.value[feignIndex.value];
+  return match ? logRowKey(match.row, match.index) : null;
+});
+
+async function goToFeignMatch(index: number): Promise<void> {
+  const match = feignMatches.value[index];
+  if (!match || !stream.value) return;
+  feignIndex.value = index;
+  await stream.value.revealRow(match.index);
+}
+
+async function copyFeignLogs(): Promise<void> {
+  const matches = feignMatches.value;
+  if (matches.length === 0) return;
+  const compact = props.compactFeignCopy;
+  const content = matches.map(({ row }) => compact ? compactFeignContent(row.content) : row.content).join('\n\n');
+  const copied = await copyText(content);
+  if (matches === feignMatches.value && compact === props.compactFeignCopy) feignCopied.value = copied;
+}
+
+const pageLogsCopied = ref(false);
+const canCopyPageLogs = computed(() => pageReady.value && logs.value.length > 0);
+watch([page, logs, pageReady], () => { pageLogsCopied.value = false; });
+
+async function copyPageLogs(): Promise<void> {
+  if (!canCopyPageLogs.value) return;
+  const rows = logs.value;
+  const copied = await copyText(rows.map((row) => row.content).join('\n\n'));
+  if (rows === logs.value && canCopyPageLogs.value) pageLogsCopied.value = copied;
+}
+
+defineExpose({ feign, goToFeignMatch, copyFeignLogs, canCopyPageLogs, pageLogsCopied, copyPageLogs });
 
 const popoutRow = ref<LogRow | null>(null);
 watch(scope, () => { popoutRow.value = null; });
@@ -86,7 +145,12 @@ const searched = computed(() => (data.value ? `${fmt(data.value.startMs)} → ${
         <template v-else>{{ t('Logs carrying this trace id') }}</template>
       </span>
       <span v-if="searched" class="trl-window mono" :title="t('The span range of the trace, widened by 5 minutes on each side')">{{ t('searched') }} {{ searched }}</span>
-      <LogOpenModeToggle class="trl-mode" />
+      <div class="trl-actions">
+        <LogOpenModeToggle class="trl-mode" />
+        <button class="sw-btn small trl-expand" type="button" :disabled="!stream" @click="stream?.toggleAll()">
+          {{ stream?.allExpanded ? t('fold all') : t('expand all') }}
+        </button>
+      </div>
     </div>
 
     <div v-if="data?.windowClipped && !isFetching" class="trl-notice">{{ t('The trace runs longer than one read can search, so only its last week was searched.') }}</div>
@@ -107,7 +171,15 @@ const searched = computed(() => (data.value ? `${fmt(data.value.startMs)} → ${
     </div>
     <template v-else>
       <div v-if="withheld > 0" class="trl-notice">{{ t('{n} lines on this page come from services you may not read and are left out.', { n: withheld }) }}</div>
-      <LogStreamPanel :rows="logs" :trace-links="false" @open="popoutRow = $event.row" />
+      <LogStreamPanel
+        ref="stream"
+        :rows="logs"
+        :selected-key="selectedKey"
+        :trace-links="false"
+        :collapse-on-click="false"
+        :expand-by-default="expandByDefault"
+        @open="popoutRow = $event.row"
+      />
     </template>
 
     <div v-if="scope && (page > 1 || hasNext)" class="trl-pager">
@@ -139,7 +211,7 @@ const searched = computed(() => (data.value ? `${fmt(data.value.startMs)} → ${
 .trl-scope { font-weight: 600; }
 .trl-scope .mono { font-weight: 400; margin-left: 6px; font-size: 10.5px; overflow-wrap: anywhere; }
 .trl-window { font-size: 10.5px; color: var(--sw-fg-3); }
-.trl-mode { margin-left: auto; }
+.trl-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
 .trl-empty {
   padding: 24px 12px;
   text-align: center;

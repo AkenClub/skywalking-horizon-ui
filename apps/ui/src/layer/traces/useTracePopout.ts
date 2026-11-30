@@ -35,7 +35,7 @@ import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 export { TRACE_POPOUT_QUERY, TRACE_POPOUT_AT, TRACE_POPOUT_TYPE, TRACE_POPOUT_SEGMENT, TRACE_POPOUT_SPAN_INDEX, TRACE_POPOUT_SPAN } from './tracePopoutQuery';
 import type { TraceStore } from '@skywalking-horizon-ui/api-client';
-import { TRACE_POPOUT_QUERY, TRACE_POPOUT_AT, TRACE_POPOUT_TYPE, clearTraceAddress, traceStoreOf, withTraceFocus, type TraceFocus } from './tracePopoutQuery';
+import { TRACE_POPOUT_QUERY, TRACE_POPOUT_AT, TRACE_POPOUT_TYPE, TRACE_POPOUT_LOGS, clearTraceAddress, traceStoreOf, withTraceFocus, type TraceFocus } from './tracePopoutQuery';
 
 /** Query-string keys. Any URL with TRACE_POPOUT_QUERY auto-opens the
  *  trace popout — shareable. TRACE_POPOUT_AT carries the trace's
@@ -64,12 +64,13 @@ export function useTracePopout() {
   /** Writes the address of trace `id` read by `traceType`, which opens that
    *  source's popout. A null type writes the id alone, which opens the notice
    *  that the link names no source. */
-  function openTrace(id: string, traceType: TraceStore | null, options?: { at?: number; focus?: TraceFocus }): void {
+  function openTrace(id: string, traceType: TraceStore | null, options?: { at?: number; focus?: TraceFocus; showLogs?: boolean }): void {
     if (!id) return;
     const next = withTraceFocus({ ...clearTraceAddress(route.query), [TRACE_POPOUT_QUERY]: id }, options?.focus);
     const at = options?.at;
     if (typeof at === 'number' && Number.isFinite(at) && at > 0) next[TRACE_POPOUT_AT] = String(at);
     if (traceType) next[TRACE_POPOUT_TYPE] = traceType;
+    if (options?.showLogs && traceType === 'native') next[TRACE_POPOUT_LOGS] = '1';
     void router.push({ path: route.path, query: next });
   }
 

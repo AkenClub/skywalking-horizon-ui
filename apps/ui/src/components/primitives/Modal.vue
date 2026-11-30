@@ -57,6 +57,7 @@ useEscapeToClose(
   <Teleport to="body">
     <div v-if="open" class="modal" role="dialog" aria-modal="true" @click.self="onBackdrop">
       <div class="modal__panel" :class="{ 'modal__panel--fit': fitBody }" :style="{ width: props.width }">
+        <slot name="before-title" />
         <header class="modal__header">
           <span class="modal__title">{{ title }}</span>
           <button

@@ -41,7 +41,7 @@ describe('trace popout query state', () => {
   it('clears the whole trace address and keeps the preview source', () => {
     const query = clearTraceAddress({
       source: 'remote', traceId: 'abc', traceType: 'zipkin', traceAt: '1', traceEnd: '2', traceLookback: '3',
-      traceSegmentId: 'seg', traceSpanIndex: '0', traceSpanId: 's', service: 'db',
+      traceSegmentId: 'seg', traceSpanIndex: '0', traceSpanId: 's', traceLogs: '1', service: 'db',
     });
     expect(query).toEqual({ source: 'remote', service: 'db' });
   });

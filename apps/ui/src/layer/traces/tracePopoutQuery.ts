@@ -28,6 +28,7 @@ export const TRACE_POPOUT_TYPE = 'traceType';
 export const TRACE_POPOUT_SEGMENT = 'traceSegmentId';
 export const TRACE_POPOUT_SPAN_INDEX = 'traceSpanIndex';
 export const TRACE_POPOUT_SPAN = 'traceSpanId';
+export const TRACE_POPOUT_LOGS = 'traceLogs';
 
 export type TracePopoutQuery = LocationQuery;
 export type TraceFocus = { segmentId?: string | null; spanIndex?: number | null; spanId?: string | null };
@@ -39,11 +40,10 @@ export function traceStoreOf(query: TracePopoutQuery): TraceStore | null {
   return typeof v === 'string' && (TRACE_STORES as readonly string[]).includes(v) ? (v as TraceStore) : null;
 }
 
-/** Every key of the address: the id, its source, its moment or window, and
- *  the span to select. */
+/** Every key of the address, including the span and initial logs view. */
 export const TRACE_ADDRESS_KEYS: readonly string[] = [
   TRACE_POPOUT_QUERY, TRACE_POPOUT_TYPE, TRACE_POPOUT_AT, 'traceEnd', 'traceLookback',
-  TRACE_POPOUT_SEGMENT, TRACE_POPOUT_SPAN_INDEX, TRACE_POPOUT_SPAN,
+  TRACE_POPOUT_SEGMENT, TRACE_POPOUT_SPAN_INDEX, TRACE_POPOUT_SPAN, TRACE_POPOUT_LOGS,
 ];
 
 export function clearTraceAddress(query: TracePopoutQuery): TracePopoutQuery {

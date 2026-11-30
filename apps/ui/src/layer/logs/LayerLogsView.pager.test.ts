@@ -68,7 +68,7 @@ function fakeBff(hasNext: boolean) {
           serviceInstanceId: null,
           endpointName: null,
           endpointId: null,
-          traceId: null,
+          traceId: i === 1 ? 'trace-1' : null,
           timestamp: i,
           contentType: 'TEXT',
           content: `line-${i}`,
@@ -212,5 +212,46 @@ describe('changing the page size restarts at page 1', () => {
     // operator was two pages into at size 50.
     expect(bff.logRequests.at(-1)).toEqual({ page: 1, pageSize: 100 });
     expect(bff.logRequests.some((r) => r.page > 1 && r.pageSize === 100)).toBe(false);
+  });
+});
+
+it('defaults to expanded on each query and page while allowing manual folding', async () => {
+  await mountLogs(true);
+  const w = wrapper!;
+  const run = w.get('.lg-run-btn');
+  await run.trigger('click');
+  await flushPromises();
+
+  const expandAll = w.get('.lg-legend .lg-expand-all');
+  expect(w.findAll('.lg-expand-body')).toHaveLength(50);
+  expect(w.findAll('.lg-expand-extra')).toHaveLength(0);
+  expect(expandAll.text()).toBe('fold all');
+  await expandAll.trigger('click');
+  expect(w.findAll('.lg-expand-body')).toHaveLength(0);
+  expect(expandAll.text()).toBe('expand all');
+  await expandAll.trigger('click');
+  expect(w.findAll('.lg-expand-body')).toHaveLength(50);
+
+  await expandAll.trigger('click');
+  await run.trigger('click');
+  await flushPromises();
+  expect(w.findAll('.lg-expand-body')).toHaveLength(50);
+
+  await expandAll.trigger('click');
+  await nextButton(w)!.trigger('click');
+  await flushPromises();
+  expect(w.get('.lg-pager .hint').text()).toBe('page 2 · showing 50');
+  expect(expandAll.text()).toBe('fold all');
+  expect(w.findAll('.lg-expand-body')).toHaveLength(50);
+});
+
+it('requests the initial logs view when opening a trace from a log row', async () => {
+  await mountLogs(false);
+  await wrapper!.get('.lg-run-btn').trigger('click');
+  await flushPromises();
+  await wrapper!.get('.lg-trace').trigger('click');
+  await flushPromises();
+  expect(router.currentRoute.value.query).toMatchObject({
+    traceId: 'trace-1', traceType: 'native', traceAt: '1', traceLogs: '1',
   });
 });

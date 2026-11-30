@@ -62,3 +62,17 @@ export function prettyContent(r: LogRow): string {
   }
   return r.content;
 }
+
+const FEIGN_LOG_PREFIX = /^(?:(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)[ \t]*\|)?[ \t]*(?:TRACE|DEBUG|INFO|WARN|ERROR|FATAL)\b[^\r\n]*DynamicFeignLogger[ \t]*\|[ \t]*(\r?\n)/;
+const FEIGN_BANNER = /^(?:[ \t]*\r?\n)*[ \t]*={3,}[ \t]+Feign (?:Request|Response)[ \t]+\[[^\r\n]*\][ \t]+={3,}[ \t]*(?:\r?\n|$)/;
+
+/** Strip Feign's leading log wrapper and mask the signature header for compact copy. */
+export function compactFeignContent(content: string): string {
+  const prefix = FEIGN_LOG_PREFIX.exec(content);
+  const details = content.slice(prefix?.[0].length ?? 0).replace(FEIGN_BANNER, '');
+  const bodyStart = details.search(/^[ \t]*Body[ \t]*:/im);
+  const headerEnd = bodyStart === -1 ? details.length : bodyStart;
+  const header = details.slice(0, headerEnd).replace(/^([ \t]*God-Portal-Signature[ \t]*:[ \t]*)[^\r\n]*/gim, '$1xxx');
+  const compact = header + details.slice(headerEnd);
+  return prefix?.[1] ? `${prefix[1]}${prefix[2]}${compact}` : compact;
+}

@@ -30,7 +30,7 @@
     close               — ×, Escape or the backdrop.
 -->
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, useTemplateRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Modal from '@/components/primitives/Modal.vue';
 import TraceLogsPanel from './TraceLogsPanel.vue';
@@ -46,8 +46,12 @@ const props = defineProps<{
   altTraceId?: string;
   startMs: number | null;
   endMs: number | null;
+  expandByDefault?: boolean;
 }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
+const panel = useTemplateRef<InstanceType<typeof TraceLogsPanel>>('panel');
+const feign = computed(() => panel.value?.feign ?? null);
+const compactFeignCopy = ref(true);
 
 const title = computed(() =>
   (props.segmentId && props.spanId !== undefined) || props.otlpSpanId ? t('Span logs') : t('Trace logs'),
@@ -56,8 +60,38 @@ const title = computed(() =>
 
 <template>
   <Modal :open="open" :title="title" width="min(1200px, 94vw)" @close="emit('close')">
+    <template #before-title>
+      <div v-if="feign" class="trl-feign" role="group" :aria-label="title">
+        <button class="sw-btn small" type="button" :disabled="feign.count === 0" @click="panel?.goToFeignMatch(0)">
+          {{ t('Find {logger}', { logger: feign.logger }) }}
+        </button>
+        <div class="trl-feign-nav">
+          <button class="sw-btn small" type="button" :aria-label="t('Previous match')" :title="t('Previous match')"
+            :disabled="feign.index <= 0" @click="panel?.goToFeignMatch(feign.index - 1)">↑</button>
+          <button class="sw-btn small" type="button" :aria-label="t('Next match')" :title="t('Next match')"
+            :disabled="feign.index >= feign.count - 1" @click="panel?.goToFeignMatch(feign.index + 1)">↓</button>
+        </div>
+        <span v-if="feign.ready" class="trl-feign-status" role="status">
+          {{ feign.index < 0 ? t('{n} matches on this page', { n: feign.count })
+            : t('{position} of {n} matches on this page', { position: feign.index + 1, n: feign.count }) }}
+        </span>
+        <div class="trl-feign-actions">
+          <label class="trl-feign-format">
+            <input v-model="compactFeignCopy" type="checkbox" role="switch" />
+            {{ t('Compact copy') }}
+          </label>
+          <button class="sw-btn small trl-feign-copy" type="button" :disabled="feign.count === 0" @click="panel?.copyFeignLogs()">
+            {{ feign.copied ? t('Copied') : t('Copy matching logs') }}
+          </button>
+        </div>
+        <button class="sw-btn small trl-copy-page" type="button" :disabled="!panel?.canCopyPageLogs" @click="panel?.copyPageLogs()">
+          {{ panel?.pageLogsCopied ? t('Copied') : t('Copy all logs on this page') }}
+        </button>
+      </div>
+    </template>
     <TraceLogsPanel
       v-if="open"
+      ref="panel"
       class="trl-in-box"
       :trace-id="traceId"
       :segment-id="segmentId"
@@ -66,10 +100,27 @@ const title = computed(() =>
       :alt-trace-id="altTraceId"
       :start-ms="startMs"
       :end-ms="endMs"
+      :expand-by-default="expandByDefault"
+      :compact-feign-copy="compactFeignCopy"
     />
   </Modal>
 </template>
 
 <style scoped>
 .trl-in-box { border: 1px solid var(--sw-line); border-radius: 4px; }
+.trl-feign {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 8px 16px;
+  background: var(--rr-bg3);
+  border-bottom: 1px solid var(--rr-border);
+}
+.trl-feign-nav { display: inline-flex; gap: 4px; }
+.trl-feign-status { color: var(--sw-fg-2); font-size: 11px; }
+.trl-feign-actions { display: inline-flex; align-items: center; gap: 8px; }
+.trl-feign-format { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; cursor: pointer; }
+.trl-feign-format input { margin: 0; accent-color: var(--sw-accent); }
+.trl-copy-page { margin-left: auto; }
 </style>

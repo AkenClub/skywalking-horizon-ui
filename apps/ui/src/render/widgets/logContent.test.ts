@@ -17,7 +17,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { LogRow } from '@/api/client';
-import { detectFormat, prettyContent, previewContent } from './logContent';
+import { compactFeignContent, detectFormat, prettyContent, previewContent } from './logContent';
 
 function row(content: string, contentType = 'TEXT'): LogRow {
   return {
@@ -45,4 +45,16 @@ describe('logContent', () => {
     expect(detectFormat(r)).toBe('text');
     expect(prettyContent(r)).toBe('{not json}');
   });
+});
+
+it('compacts an MrcDynamicFeignLogger response with a truncated body', () => {
+  const time = '2026-11-25 11:54:00.421';
+  const details = ['Status : 200 (cost: 223 ms)', 'Headers:', '  content-type: application/json', 'Body   : ', '{'];
+  const content = [
+    `${time} |  INFO 123 | httpWorkerThread-18080-20 [TID:example] com.example.MrcDynamicFeignLogger      | `,
+    '================ Feign Response [ExampleClient#getInfo(Input)] [ID: abc] ================',
+    ...details,
+  ].join('\r\n');
+
+  expect(compactFeignContent(content)).toBe([time, ...details].join('\r\n'));
 });

@@ -209,7 +209,7 @@ rbac:
   landingByRole: ${HORIZON_RBAC_LANDING_BY_ROLE:null}
 
 session:
-  ttlMinutes: ${HORIZON_SESSION_TTL_MINUTES:60}
+  ttlMinutes: ${HORIZON_SESSION_TTL_MINUTES:1440}
   cookieName: "${HORIZON_SESSION_COOKIE_NAME:horizon_sid}"
   cookieSecure: ${HORIZON_SESSION_COOKIE_SECURE:false}   # set true behind HTTPS
 

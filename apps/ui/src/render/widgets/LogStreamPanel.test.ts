@@ -54,11 +54,32 @@ describe('LogStreamPanel', () => {
     expect(w.findAll('.lg-expand')).toHaveLength(2);
     expect(rows[0].attributes('aria-expanded')).toBe('true');
     expect(w.find('.lg-expand-body').text()).toBe(STACK);
-    expect(w.find('.lg-expand-meta').text()).toContain('pod-1');
-    expect(w.find('.lg-expand-meta').text()).not.toContain('level=');
-    expect(w.find('.lg-expand-tags').text()).toBe('level=ERROR');
     await rows[0].trigger('click');
     expect(w.findAll('.lg-expand')).toHaveLength(1);
+    w.unmount();
+  });
+
+  it('keeps the endpoint visible and discloses metadata for each row independently', async () => {
+    const w = mountPanel([row(0, { endpointName: 'GET /checkout' }), row(1)]);
+    const rows = w.findAll('.lg-row');
+    await rows[0].trigger('click');
+    await rows[1].trigger('click');
+
+    const [first, second] = w.findAll('.lg-expand');
+    const metadata = first.get('.lg-meta-toggle');
+    expect(first.get('.lg-expand-endpoint').text()).toContain('GET /checkout');
+    expect(metadata.attributes('aria-expanded')).toBe('false');
+    expect(first.find('.lg-expand-extra').exists()).toBe(false);
+
+    await metadata.trigger('click');
+    expect(metadata.attributes('aria-expanded')).toBe('true');
+    expect(first.get('.lg-expand-meta').text()).toContain('pod-1');
+    expect(first.get('.lg-expand-tags').text()).toBe('level=ERROR');
+    expect(second.find('.lg-expand-extra').exists()).toBe(false);
+
+    await metadata.trigger('click');
+    expect(first.find('.lg-expand-extra').exists()).toBe(false);
+    expect(first.get('.lg-expand-body').text()).toBe(STACK);
     w.unmount();
   });
 

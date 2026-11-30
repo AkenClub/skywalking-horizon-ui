@@ -39,7 +39,7 @@ import type { TraceStore } from '@skywalking-horizon-ui/api-client';
 import { useTraceDetail } from '@/layer/traces/useLayerTraces';
 import { useEmptyTraceRetry } from '@/components/primitives/useEmptyTraceRetry';
 import { useTracePopout } from '@/layer/traces/useTracePopout';
-import { TRACE_POPOUT_SEGMENT, TRACE_POPOUT_SPAN, TRACE_POPOUT_SPAN_INDEX } from './tracePopoutQuery';
+import { TRACE_POPOUT_LOGS, TRACE_POPOUT_SEGMENT, TRACE_POPOUT_SPAN, TRACE_POPOUT_SPAN_INDEX } from './tracePopoutQuery';
 import { componentIconOrNull } from '@/layer/service-map/useTopologyIcons';
 import { fmtMetric } from '@/utils/formatters';
 import { copyText } from '@/utils/clipboard';
@@ -79,9 +79,14 @@ const { pending: stillLooking } = useEmptyTraceRetry({
 
 // Reset selected span when the trace changes (cross-trace ref jump).
 const selectedSpan = ref<NativeSpan | null>(null);
-// Which logs box is open: the trace's, or the selected span's.
-const logsOpen = ref<'trace' | 'span' | null>(null);
-watch([traceIdRef, selectedSpan], () => { logsOpen.value = null; });
+// A log-row link opens the trace's logs once its spans provide a search window.
+const logsOpen = ref<'trace' | 'span' | 'auto' | null>(null);
+watch([traceIdRef, () => route.query[TRACE_POPOUT_LOGS]], ([id, showLogs]) => {
+  logsOpen.value = id && showLogs === '1' ? 'auto' : null;
+}, { immediate: true });
+watch(selectedSpan, () => {
+  if (logsOpen.value !== 'auto') logsOpen.value = null;
+});
 watch([traceIdRef, spans], () => {
   selectedSpan.value = null;
   const segmentId = String(route.query[TRACE_POPOUT_SEGMENT] ?? '');
@@ -469,7 +474,8 @@ function nativeSpanError(s: NativeSpan): boolean { return s.isError; }
       </div>
     </article>
     <TraceLogsPopout
-      :open="logsOpen !== null"
+      :open="logsOpen !== null && (logsOpen !== 'auto' || spans.length > 0)"
+      :expand-by-default="logsOpen === 'auto'"
       :trace-id="logsOpen === 'span' && selectedSpan ? selectedSpan.traceId || openTraceId : openTraceId"
       :segment-id="logsOpen === 'span' ? selectedSpan?.segmentId : undefined"
       :span-id="logsOpen === 'span' ? selectedSpan?.spanId : undefined"

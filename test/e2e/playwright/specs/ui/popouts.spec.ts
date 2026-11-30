@@ -68,6 +68,10 @@ test('a log row jumps to the trace popout and back', async ({ page, pageErrors }
   expect(page.url()).toContain('traceId=');
   expect(page.url()).toContain('traceType=native');
   await expect(page.locator('.tp-head')).toBeVisible();
+  const logs = page.getByRole('dialog').filter({ has: page.locator('.trl') });
+  await expect(logs).toBeVisible({ timeout: 45_000 });
+  await page.keyboard.press('Escape');
+  await expect(logs).toBeHidden();
 
   // Dismissing must return to the logs, not unmount the host: a popout that
   // takes its page with it leaves the operator on an empty tab.
@@ -79,19 +83,24 @@ test('a log row jumps to the trace popout and back', async ({ page, pageErrors }
   expect(pageErrors).toEqual([]);
 });
 
-test('a log row expands in place and pops out its full content', async ({ page, pageErrors }) => {
+test('a log row starts expanded and pops out its full content', async ({ page, pageErrors }) => {
   await page.goto(`/layer/${LAYER}/logs`);
   await selectService(page, PROVIDER_SERVICE);
   await page.locator('button.lg-run-btn').click();
 
-  const rows = page.locator('.lg-stream .lg-row');
-  await expect(rows.first()).toBeVisible({ timeout: 45_000 });
-  await rows.first().click();
+  const row = page.locator('.lg-stream .lg-row').first();
+  await expect(row).toHaveAttribute('aria-expanded', 'true', { timeout: 45_000 });
+  await row.click();
+  await expect(row).toHaveAttribute('aria-expanded', 'false');
+  await row.click();
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
 
-  // The row opens below itself with the whole body and its entity context;
-  // the popout is one step further, behind Pop out.
+  // The row opens below itself with the whole body and a metadata control.
   const expanded = page.locator('.lg-expand').first();
   await expect(expanded.locator('.lg-expand-body')).not.toBeEmpty();
+  const metadata = expanded.getByRole('button', { name: 'Metadata' });
+  await expect(metadata).toHaveAttribute('aria-expanded', 'false');
+  await metadata.click();
   await expect(expanded.locator('.lg-expand-meta')).toContainText(PROVIDER_SERVICE);
   await expanded.locator('.lg-popout').click();
 

@@ -16,7 +16,7 @@
  */
 import { fileURLToPath, URL } from 'node:url';
 
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import vueJsx from '@vitejs/plugin-vue-jsx';
 import { templateCompilerOptions } from '@tresjs/core';
@@ -27,12 +27,11 @@ import { templateCompilerOptions } from '@tresjs/core';
 // UI_DEV_PORT when a developer needs a second parallel env.
 const UI_DEV_PORT = Number(process.env.UI_DEV_PORT ?? 9091);
 
-// Where the BFF listens during dev. The /api proxy below targets this.
-// MUST match the `server.port` resolved by the BFF's HORIZON_CONFIG yaml
-// (the yaml resolves the same env var via ${BFF_PORT:8081}), otherwise
-// the proxy points at the wrong process. Prod is unaffected — there the
-// BFF serves the built UI directly on its single configured port.
-const BFF_PORT = Number(process.env.BFF_PORT ?? 8081);
+// The proxy must reach the BFF listener configured in horizon.yaml.
+function bffProxyTarget(mode: string): string {
+  const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'BFF_');
+  return `http://${env.BFF_HOST || '127.0.0.1'}:${Number(env.BFF_PORT ?? 8081)}`;
+}
 
 // Deploy sub-path, baked into the bundle at BUILD time — it becomes
 // `import.meta.env.BASE_URL`, which the router history, every API call and
@@ -49,7 +48,7 @@ const UI_BASE = ((): string => {
   return trimmed ? `/${trimmed}/` : '/';
 })();
 
-export default defineConfig(({ command }) => ({
+export default defineConfig(({ command, mode }) => ({
   base: command === 'build' ? UI_BASE : '/',
   plugins: [
     // TresJS's template-compiler options tell Vue that any `<Tres*>` tag
@@ -79,7 +78,7 @@ export default defineConfig(({ command }) => ({
     proxy: {
       // proxy to the BFF (`apps/bff`) during dev
       '/api': {
-        target: `http://127.0.0.1:${BFF_PORT}`,
+        target: bffProxyTarget(mode),
         changeOrigin: true,
       },
     },
