@@ -215,7 +215,7 @@ describe('changing the page size restarts at page 1', () => {
   });
 });
 
-it('defaults to expanded on each query and page while allowing manual folding', async () => {
+it('keeps General log results open on content clicks and expands each query and page', async () => {
   await mountLogs(true);
   const w = wrapper!;
   const run = w.get('.lg-run-btn');
@@ -225,6 +225,9 @@ it('defaults to expanded on each query and page while allowing manual folding', 
   const expandAll = w.get('.lg-legend .lg-expand-all');
   expect(w.findAll('.lg-expand-body')).toHaveLength(50);
   expect(w.findAll('.lg-expand-extra')).toHaveLength(0);
+  await w.get('.lg-content-body').trigger('click');
+  await w.get('.lg-expand-body').trigger('click');
+  expect(w.findAll('.lg-expand-body')).toHaveLength(50);
   expect(expandAll.text()).toBe('fold all');
   await expandAll.trigger('click');
   expect(w.findAll('.lg-expand-body')).toHaveLength(0);

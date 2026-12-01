@@ -29,6 +29,8 @@
 import { computed, onBeforeUnmount, ref, watch, nextTick } from 'vue';
 import { useEscapeToClose } from './useEscapeToClose';
 
+defineOptions({ inheritAttrs: false });
+
 const props = defineProps<{
   open: boolean;
   anchor: HTMLElement | null;
@@ -151,7 +153,7 @@ const style = computed<Record<string, string>>(() => ({
 
 <template>
   <Teleport to="body">
-    <div v-if="open" ref="panel" class="fpa" :style="style" role="dialog">
+    <div v-if="open" ref="panel" class="fpa" :style="style" role="dialog" v-bind="$attrs">
       <slot />
     </div>
   </Teleport>

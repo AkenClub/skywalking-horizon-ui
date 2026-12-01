@@ -25,7 +25,7 @@
      full payload (auto-detected as JSON or text) + tags + trace link.
 -->
 <script setup lang="ts">
-import { computed, onMounted, ref, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import { logTypeOf } from '@skywalking-horizon-ui/api-client';
@@ -48,6 +48,8 @@ import { useDensityBins } from '@/layer/_shared/useDensityBins';
 import { useLogTimeRange, TIME_RANGE_PRESETS, CUSTOM_RANGE_SENTINEL } from '@/layer/logs/useLogTimeRange';
 import { MAX_RECORD_RANGE_DAYS, SLOW_RECORD_RANGE_HOURS } from '@/utils/recordTimeRange';
 import { useLogTagConditions } from '@/layer/logs/useLogTagConditions';
+import { useLogSearchHistory } from '@/layer/logs/useLogSearchHistory';
+import Icon from '@/components/icons/Icon.vue';
 import DensityHistogram from '@/layer/_shared/DensityHistogram.vue';
 import EndpointCombo from '@/layer/_shared/EndpointCombo.vue';
 import LogStreamPanel from '@/render/widgets/LogStreamPanel.vue';
@@ -55,6 +57,7 @@ import LogDetailPopout from '@/render/widgets/LogDetailPopout.vue';
 import LogOpenModeToggle from '@/render/widgets/LogOpenModeToggle.vue';
 import TagInput from '@/components/primitives/TagInput.vue';
 import DateTimeField from '@/components/primitives/DateTimeField.vue';
+import FloatingPanel from '@/components/primitives/FloatingPanel.vue';
 import { useLayerEntryKey } from '@/shell/useLayerEntry';
 import { findEntry } from '@/utils/layerRoute';
 
@@ -224,16 +227,134 @@ const traceIdParam = computed(() => {
   return typeof v === 'string' && v.length > 0 ? v : null;
 });
 const traceIdInput = ref('');
+const traceIdField = useTemplateRef<HTMLInputElement>('traceIdField');
 // Content search appears only where the STORAGE can answer it — OAP
 // reports that per backend (ElasticSearch yes, BanyanDB no). A backend
 // that says no accepts `keywordsOfContent` and ignores it, so offering
 // the box there would return an unfiltered page that reads as a match.
-const { capabilities, reachable: oapReachable } = useOapInfo();
-// An OAP without the `TagType` enum keeps one tag list for every log, so the
-// layer's log type cannot narrow the Tags field's suggestions there.
-const tagsNotByType = computed(() => oapReachable.value && !capabilities.value.logTagType);
+const { capabilities } = useOapInfo();
 const logKeywordsSupported = computed(() => capabilities.value.logKeywords);
 const keywordInput = ref('');
+const keywordField = useTemplateRef<HTMLInputElement>('keywordField');
+const {
+  history: searchHistory,
+  record: recordSearch,
+  togglePin: toggleSearchPin,
+  remove: removeSearch,
+  clearUnpinned: clearUnpinnedSearch,
+} = useLogSearchHistory(layerKey, computed(() => !embedded.value && logKeywordsSupported.value));
+const historyExpanded = ref(false);
+const historyChips = useTemplateRef<HTMLDivElement>('historyChips');
+const historyOverflowStart = ref(-1);
+const hasUnpinnedHistory = computed(() => searchHistory.value.some(({ pinned }) => !pinned));
+
+watch([historyChips, searchHistory], ([container], _, onCleanup) => {
+  if (!container) {
+    historyOverflowStart.value = -1;
+    return;
+  }
+  const chips = Array.from(container.children) as HTMLElement[];
+  function measure(): void {
+    let rowTop: number | undefined;
+    let rows = 0;
+    historyOverflowStart.value = chips.findIndex((chip) => {
+      if (chip.offsetTop === rowTop) return false;
+      rowTop = chip.offsetTop;
+      rows += 1;
+      return rows > 2;
+    });
+  }
+  measure();
+  if (typeof ResizeObserver === 'undefined') return;
+  const observer = new ResizeObserver(measure);
+  observer.observe(container);
+  for (const chip of chips) observer.observe(chip);
+  onCleanup(() => observer.disconnect());
+}, { flush: 'post' });
+
+const historyMenu = shallowRef<{
+  keyword: string;
+  anchor: HTMLButtonElement;
+  point: { x: number; y: number } | null;
+} | null>(null);
+const historyMenuItem = computed(() => {
+  const index = searchHistory.value.findIndex(({ keyword }) => keyword === historyMenu.value?.keyword);
+  return index >= 0 && !isHistoryChipHidden(index) ? searchHistory.value[index] : undefined;
+});
+const historyPinItem = useTemplateRef<HTMLButtonElement>('historyPinItem');
+const historyDeleteItem = useTemplateRef<HTMLButtonElement>('historyDeleteItem');
+
+function isHistoryChipHidden(index: number): boolean {
+  return !historyExpanded.value && historyOverflowStart.value >= 0 && index >= historyOverflowStart.value;
+}
+
+function clearTraceId(): void {
+  traceIdInput.value = '';
+  traceIdField.value?.focus();
+}
+
+function clearContent(): void {
+  keywordInput.value = '';
+  keywordField.value?.focus();
+}
+
+function clearUnpinnedHistory(): void {
+  closeHistoryMenu();
+  clearUnpinnedSearch();
+  historyExpanded.value = false;
+  keywordField.value?.focus({ preventScroll: true });
+}
+
+function appendKeyword(keyword: string): void {
+  closeHistoryMenu();
+  const draft = keywordInput.value.trimEnd();
+  keywordInput.value = draft.trim() ? `${draft} ${keyword}` : keyword;
+}
+
+async function openHistoryMenu(keyword: string, event: MouseEvent | KeyboardEvent): Promise<void> {
+  if (event instanceof KeyboardEvent && event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+  event.preventDefault();
+  const menu = {
+    keyword,
+    anchor: event.currentTarget as HTMLButtonElement,
+    point: event instanceof MouseEvent && event.button === 2 ? { x: event.clientX, y: event.clientY } : null,
+  };
+  historyMenu.value = menu;
+  await nextTick();
+  if (historyMenu.value === menu) historyPinItem.value?.focus({ preventScroll: true });
+}
+
+function closeHistoryMenu(): void {
+  const menu = historyMenu.value;
+  if (!menu) return;
+  const focusTarget = historyMenuItem.value && menu.anchor.isConnected ? menu.anchor : keywordField.value;
+  historyMenu.value = null;
+  const focused = document.activeElement;
+  if (focused === historyPinItem.value || focused === historyDeleteItem.value) {
+    focusTarget?.focus({ preventScroll: true });
+  }
+}
+
+watch(historyMenuItem, (item) => {
+  if (!item) closeHistoryMenu();
+});
+
+function moveHistoryMenuFocus(): void {
+  const next = document.activeElement === historyPinItem.value ? historyDeleteItem.value : historyPinItem.value;
+  next?.focus();
+}
+
+async function applyHistoryMenuAction(action: 'pin' | 'delete'): Promise<void> {
+  const menu = historyMenu.value;
+  if (!menu || !historyMenuItem.value) return;
+  historyMenu.value = null;
+  if (action === 'pin') toggleSearchPin(menu.keyword);
+  else removeSearch(menu.keyword);
+  await nextTick();
+  const anchorVisible = menu.anchor.isConnected && !menu.anchor.classList.contains('is-hidden');
+  (anchorVisible ? menu.anchor : keywordField.value)?.focus({ preventScroll: true });
+}
+
 const page = ref(1);
 const pageSize = ref(50);
 // OAP derives the offset from the page size (`from = pageSize * (pageNum - 1)`),
@@ -390,8 +511,15 @@ function runQuery(): void {
   hasQueried.value = true;
   queryRun.value += 1;
   applyConditions();
+  recordSearch(applied.value.keywords);
   void refetch();
   void refetchFacets();
+}
+
+function runQueryOnEnter(event: KeyboardEvent): void {
+  if (event.isComposing || event.keyCode === 229 || event.repeat) return;
+  event.preventDefault();
+  runQuery();
 }
 
 // Embedded (chat) auto-run: seed the look-back and fire on mount so the block
@@ -489,9 +617,6 @@ watch(
 
 <template>
   <div class="lg-tab" :class="{ 'is-embedded': embedded }">
-    <div v-if="tagsNotByType && !embedded" class="banner warn">
-      {{ t('This OAP keeps one tag list for every log, so the Tags field suggests the tags of all logs, not only this layer’s {type} logs. SkyWalking 11.2 and later keep the tags of OTLP logs apart.', { type: logType === 'otlp' ? 'OTLP' : t('SkyWalking native') }) }}
-    </div>
     <!-- Toolbar mirrors the trace tab: head row (kicker + Run query)
          on top, conditions grid below, active tag chips at the foot.
          Hidden in embedded (chat) mode — the focus is fixed by the prompt. -->
@@ -533,29 +658,55 @@ watch(
             @clear="clearEndpoint"
           />
         </div>
-        <label class="cf cf-wide">
-          <span>{{ t('Trace ID') }}</span>
-          <input
-            v-model="traceIdInput"
-            type="text"
-            name="log-trace-id"
-            autocomplete="off"
-            class="cf-input mono"
-            :placeholder="t('paste trace id…')"
-          />
-        </label>
-        <label v-if="logKeywordsSupported" class="cf cf-wide">
-          <span>{{ t('Content') }}</span>
-          <input
-            v-model="keywordInput"
-            type="text"
-            name="log-content"
-            autocomplete="off"
-            class="cf-input mono"
-            :placeholder="t('words the line must contain…')"
-            :title="t('every word must appear in the line')"
-          />
-        </label>
+        <div class="cf cf-wide">
+          <label for="log-trace-id">{{ t('Trace ID') }}</label>
+          <div class="cf-clearable">
+            <input
+              id="log-trace-id"
+              ref="traceIdField"
+              v-model="traceIdInput"
+              type="text"
+              name="log-trace-id"
+              autocomplete="off"
+              class="cf-input mono"
+              :placeholder="t('paste trace id…')"
+              @keydown.enter="runQueryOnEnter"
+            />
+            <button
+              v-if="traceIdInput"
+              type="button"
+              class="cf-clear"
+              :aria-label="t('Clear {field}', { field: t('Trace ID') })"
+              :title="t('Clear')"
+              @click="clearTraceId"
+            ><Icon name="close" :size="12" /></button>
+          </div>
+        </div>
+        <div v-if="logKeywordsSupported" class="cf cf-wide">
+          <label for="log-content">{{ t('Content') }}</label>
+          <div class="cf-clearable">
+            <input
+              id="log-content"
+              ref="keywordField"
+              v-model="keywordInput"
+              type="text"
+              name="log-content"
+              autocomplete="off"
+              class="cf-input mono"
+              :placeholder="t('words the line must contain…')"
+              :title="t('every word must appear in the line')"
+              @keydown.enter="runQueryOnEnter"
+            />
+            <button
+              v-if="keywordInput"
+              type="button"
+              class="cf-clear"
+              :aria-label="t('Clear {field}', { field: t('Content') })"
+              :title="t('Clear')"
+              @click="clearContent"
+            ><Icon name="close" :size="12" /></button>
+          </div>
+        </div>
         <label class="cf cf-wide">
           <span>{{ t('Tags') }}</span>
           <TagInput
@@ -598,6 +749,89 @@ watch(
             <option :value="100">100</option>
           </select>
         </label>
+      </div>
+      <div v-if="searchHistory.length > 0" class="tr-tag-row lg-history" role="group" :aria-label="t('Search history')">
+        <div class="lg-history-head">
+          <span class="tag-row-label">{{ t('Search history') }}</span>
+          <div class="lg-history-tools">
+            <button
+              v-if="historyOverflowStart >= 0"
+              type="button"
+              class="sw-btn small ghost"
+              :aria-expanded="historyExpanded"
+              aria-controls="log-search-history-tags"
+              @click="historyExpanded = !historyExpanded"
+            >
+              {{ historyExpanded ? t('Fold') : t('Expand') }}
+            </button>
+            <button
+              type="button"
+              class="sw-btn small ghost"
+              :disabled="!hasUnpinnedHistory"
+              @click="clearUnpinnedHistory"
+            >
+              <Icon name="trash" :size="12" />{{ t('Clear unpinned history') }}
+            </button>
+          </div>
+        </div>
+        <div id="log-search-history-tags" class="lg-history-viewport" :class="{ 'is-collapsed': !historyExpanded }">
+          <div ref="historyChips" class="tag-chips">
+            <button
+              v-for="({ keyword, pinned }, index) in searchHistory"
+              :key="keyword"
+              type="button"
+              class="tag-chip lg-history-chip"
+              :class="{ 'is-pinned': pinned, 'is-hidden': isHistoryChipHidden(index) }"
+              :title="t('Right-click {keyword} for actions', { keyword })"
+              aria-haspopup="menu"
+              aria-keyshortcuts="Shift+F10"
+              :aria-expanded="historyMenuItem?.keyword === keyword"
+              @click="appendKeyword(keyword)"
+              @contextmenu="openHistoryMenu(keyword, $event)"
+              @keydown="openHistoryMenu(keyword, $event)"
+            >
+              <Icon v-if="pinned" class="lg-history-pin" name="pin" :size="12" />
+              <span class="lg-history-keyword mono">{{ keyword }}</span>
+            </button>
+          </div>
+        </div>
+        <FloatingPanel
+          :open="Boolean(historyMenuItem)"
+          :anchor="historyMenu?.anchor ?? null"
+          :point="historyMenu?.point"
+          :width="160"
+          role="menu"
+          :aria-label="historyMenuItem?.keyword"
+          @close="closeHistoryMenu"
+          @keydown.down.prevent="moveHistoryMenuFocus"
+          @keydown.up.prevent="moveHistoryMenuFocus"
+          @keydown.home.prevent="historyPinItem?.focus()"
+          @keydown.end.prevent="historyDeleteItem?.focus()"
+          @keydown.tab="closeHistoryMenu"
+        >
+          <div class="lg-history-menu">
+            <button
+              ref="historyPinItem"
+              class="lg-history-action"
+              type="button"
+              role="menuitem"
+              tabindex="-1"
+              @click="applyHistoryMenuAction('pin')"
+            >
+              <Icon name="pin" :size="13" />{{ historyMenuItem?.pinned ? t('Unpin') : t('Pin') }}
+            </button>
+            <button
+              ref="historyDeleteItem"
+              class="lg-history-action lg-history-action--delete"
+              type="button"
+              role="menuitem"
+              tabindex="-1"
+              @click="applyHistoryMenuAction('delete')"
+            >
+              <Icon name="trash" :size="13" />{{ t('Delete') }}
+            </button>
+          </div>
+        </FloatingPanel>
       </div>
       <div v-if="customTags.length > 0" class="tr-tag-row">
         <span class="tag-row-label">{{ t('Active tags') }}</span>
@@ -671,6 +905,7 @@ watch(
           :key="expandResultsByDefault ? queryRun : undefined"
           ref="stream"
           :rows="filteredLogs"
+          :collapse-on-click="!expandResultsByDefault"
           :expand-by-default="expandResultsByDefault"
           @open="openPopout($event.row)"
           @jump-trace="jumpToTrace($event.traceId, $event.ts, true)"
@@ -790,6 +1025,24 @@ watch(
 }
 .cf-input:focus { outline: none; border-color: var(--sw-accent-line); }
 .cf-input:disabled { opacity: 0.5; cursor: not-allowed; }
+.cf-clearable { position: relative; }
+.cf-clearable .cf-input { padding-inline-end: 28px; }
+.cf-clear {
+  position: absolute;
+  inset-block: 2px;
+  inset-inline-end: 2px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--sw-fg-2);
+  cursor: pointer;
+}
+.cf-clear:hover { color: var(--sw-fg-0); background: var(--sw-bg-3); }
+.cf-clear:focus-visible { outline: 1px solid var(--sw-accent); outline-offset: -1px; }
 .cf-range { display: flex; align-items: center; gap: 4px; }
 .cf-range-num { flex: 1; min-width: 0; }
 .cf-range-sep { color: var(--sw-fg-3); font-size: 12px; flex: 0 0 auto; }
@@ -819,15 +1072,6 @@ watch(
   color: #f87171;
   font-size: 11.5px;
 }
-.banner.warn {
-  padding: 8px 12px;
-  background: var(--sw-warn-soft);
-  border: 1px solid var(--sw-warn);
-  border-radius: 6px;
-  color: var(--sw-warn);
-  font-size: 11.5px;
-}
-
 .lg-body {
   padding: 0;
   min-height: 540px;
@@ -968,6 +1212,78 @@ watch(
   padding: 0;
 }
 .tag-x:hover { color: var(--sw-err); }
+
+.lg-history {
+  --history-chip-height: 24px;
+  --history-chip-gap: 4px;
+  align-items: stretch;
+  flex-direction: column;
+  gap: 6px;
+}
+.lg-history-head, .lg-history-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.lg-history-head { justify-content: space-between; }
+.lg-history-tools { margin-inline-start: auto; }
+.lg-history-tools .sw-btn { display: inline-flex; align-items: center; gap: 4px; }
+.lg-history .tag-row-label { color: var(--sw-fg-2); }
+.lg-history-viewport.is-collapsed {
+  max-height: calc(2 * var(--history-chip-height) + var(--history-chip-gap));
+  overflow: clip;
+}
+.lg-history .tag-chips {
+  position: relative;
+  display: flex;
+  gap: var(--history-chip-gap);
+}
+.lg-history-chip {
+  height: var(--history-chip-height);
+  max-width: 100%;
+  padding: 0 8px;
+  border-radius: 12px;
+  color: var(--sw-fg-1);
+  font-family: inherit;
+  cursor: pointer;
+}
+.lg-history-chip.is-hidden { visibility: hidden; }
+.lg-history-chip.is-pinned {
+  background: var(--sw-accent-soft);
+  border-color: var(--sw-accent-line);
+  color: var(--sw-fg-0);
+}
+.lg-history-chip:hover { color: var(--sw-fg-0); background: var(--sw-bg-3); }
+.lg-history-chip:focus-visible { outline: 1px solid var(--sw-accent); outline-offset: -2px; }
+.lg-history-keyword {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lg-history-pin { flex: none; color: var(--sw-accent); }
+.lg-history-menu { padding: 4px; }
+.lg-history-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--sw-fg-0);
+  font: inherit;
+  font-size: 12px;
+  text-align: start;
+  cursor: pointer;
+}
+.lg-history-action:hover,
+.lg-history-action:focus-visible { background: var(--sw-bg-2); }
+.lg-history-action:focus-visible { outline: 1px solid var(--sw-accent); outline-offset: -1px; }
+.lg-history-action--delete svg { color: var(--sw-err); }
 
 .cf-note {
   margin-top: 2px;
